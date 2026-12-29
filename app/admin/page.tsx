@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { supabase } from "@/lib/supabase";
 import type { Product, Order, Lead } from "@/lib/supabase";
 import Image from "next/image";
 import {
@@ -19,20 +18,46 @@ import {
   RefreshCw,
 } from "lucide-react";
 
-const ADMIN_PASSWORD = (process.env.NEXT_PUBLIC_ADMIN_PASSWORD || "Lalitha.kumari").trim();
+// All data goes through /api/admin, which checks the login cookie on the server.
+async function adminRequest(path: string, method = "GET", body?: unknown) {
+  const res = await fetch(`/api/admin/${path}`, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json.error || "Something went wrong.");
+  return json;
+}
+
+const errorText = (e: unknown) =>
+  e instanceof Error ? e.message : "Something went wrong.";
+
+function ErrorNote({ message }: { message: string }) {
+  if (!message) return null;
+  return (
+    <p role="alert" className="mb-4 text-sm text-red-400 bg-red-400/5 border border-red-400/20 rounded-lg px-4 py-3">
+      {message}
+    </p>
+  );
+}
 
 // ─── Login ────────────────────────────────────────────────────────────────────
 function Login({ onLogin }: { onLogin: () => void }) {
   const [pw, setPw] = useState("");
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (pw === ADMIN_PASSWORD) {
-      sessionStorage.setItem("laxis_admin", "1");
+    setBusy(true);
+    setError("");
+    try {
+      await adminRequest("session", "POST", { password: pw });
       onLogin();
-    } else {
-      setError("Incorrect password.");
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
     }
   };
 
@@ -60,9 +85,10 @@ function Login({ onLogin }: { onLogin: () => void }) {
           {error && <p className="text-red-400 text-xs">{error}</p>}
           <button
             type="submit"
-            className="bg-[#6366f1] hover:bg-[#4f46e5] text-white font-medium py-3 rounded-xl transition-colors"
+            disabled={busy}
+            className="bg-[#6366f1] hover:bg-[#4f46e5] text-white font-medium py-3 rounded-xl transition-colors disabled:opacity-60"
           >
-            Login
+            {busy ? "Checking…" : "Login"}
           </button>
         </form>
       </div>
@@ -74,6 +100,7 @@ function Login({ onLogin }: { onLogin: () => void }) {
 function ProductsTab() {
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
   const [form, setForm] = useState({
@@ -89,14 +116,11 @@ function ProductsTab() {
   const fetchProducts = useCallback(async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from("products")
-        .select("*")
-        .order("created_at", { ascending: false });
-      if (error) console.error("Products fetch error:", error.message);
+      const { data } = await adminRequest("data/products");
       setProducts(data || []);
+      setError("");
     } catch (e) {
-      console.error("Products fetch failed:", e);
+      setError(errorText(e));
     } finally {
       setLoading(false);
     }
@@ -105,6 +129,17 @@ function ProductsTab() {
   useEffect(() => {
     fetchProducts();
   }, [fetchProducts]);
+
+  const save = async (method: string, id?: string, body?: unknown) => {
+    try {
+      await adminRequest(`data/products${id ? `?id=${encodeURIComponent(id)}` : ""}`, method, body);
+      await fetchProducts();
+      return true;
+    } catch (e) {
+      setError(errorText(e));
+      return false;
+    }
+  };
 
   const openAdd = () => {
     setEditing(null);
@@ -122,23 +157,20 @@ function ProductsTab() {
     e.preventDefault();
     const payload = { ...form, price: parseFloat(form.price) };
     if (editing) {
-      await supabase.from("products").update(payload).eq("id", editing.id);
-    } else {
-      await supabase.from("products").insert([payload]);
+      if (!(await save("PATCH", editing.id, payload))) return;
+    } else if (!(await save("POST", undefined, payload))) {
+      return;
     }
     setShowForm(false);
-    fetchProducts();
   };
 
   const deleteProduct = async (id: string) => {
     if (!confirm("Delete this product?")) return;
-    await supabase.from("products").delete().eq("id", id);
-    fetchProducts();
+    await save("DELETE", id);
   };
 
   const toggleField = async (id: string, field: "visible" | "in_stock", val: boolean) => {
-    await supabase.from("products").update({ [field]: !val }).eq("id", id);
-    fetchProducts();
+    await save("PATCH", id, { [field]: !val });
   };
 
   return (
@@ -161,6 +193,7 @@ function ProductsTab() {
             <h3 className="font-heading font-bold text-white text-lg mb-5">
               {editing ? "Edit Product" : "Add Product"}
             </h3>
+            <ErrorNote message={error} />
             <form onSubmit={handleSubmit} className="flex flex-col gap-4">
               {[
                 { label: "Product Name", name: "name", placeholder: "e.g. Chicken Biryani" },
@@ -220,9 +253,11 @@ function ProductsTab() {
         </div>
       )}
 
+      <ErrorNote message={error} />
+
       {loading ? (
         <div className="text-[#6b7280] text-sm">Loading…</div>
-      ) : products.length === 0 ? (
+      ) : products.length === 0 ? error ? null : (
         <div className="text-center py-16 text-[#6b7280]">No products yet. Add your first product.</div>
       ) : (
         <div className="grid gap-3">
@@ -266,18 +301,16 @@ function ProductsTab() {
 function OrdersTab() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   const fetchOrders = useCallback(async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from("orders")
-        .select("*")
-        .order("created_at", { ascending: false });
-      if (error) console.error("Orders fetch error:", error.message);
+      const { data } = await adminRequest("data/orders");
       setOrders(data || []);
+      setError("");
     } catch (e) {
-      console.error("Orders fetch failed:", e);
+      setError(errorText(e));
     } finally {
       setLoading(false);
     }
@@ -287,9 +320,19 @@ function OrdersTab() {
     fetchOrders();
   }, [fetchOrders]);
 
+  const save = async (method: string, id?: string, body?: unknown) => {
+    try {
+      await adminRequest(`data/orders${id ? `?id=${encodeURIComponent(id)}` : ""}`, method, body);
+      await fetchOrders();
+      return true;
+    } catch (e) {
+      setError(errorText(e));
+      return false;
+    }
+  };
+
   const updateStatus = async (id: string, status: string) => {
-    await supabase.from("orders").update({ status }).eq("id", id);
-    fetchOrders();
+    await save("PATCH", id, { status });
   };
 
   const statusColors: Record<string, string> = {
@@ -307,9 +350,11 @@ function OrdersTab() {
         </button>
       </div>
 
+      <ErrorNote message={error} />
+
       {loading ? (
         <div className="text-[#6b7280] text-sm">Loading…</div>
-      ) : orders.length === 0 ? (
+      ) : orders.length === 0 ? error ? null : (
         <div className="text-center py-16 text-[#6b7280]">No orders yet.</div>
       ) : (
         <div className="grid gap-4">
@@ -373,18 +418,16 @@ function OrdersTab() {
 function LeadsTab() {
   const [leads, setLeads] = useState<Lead[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   const fetchLeads = useCallback(async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from("leads")
-        .select("*")
-        .order("created_at", { ascending: false });
-      if (error) console.error("Leads fetch error:", error.message);
+      const { data } = await adminRequest("data/leads");
       setLeads(data || []);
+      setError("");
     } catch (e) {
-      console.error("Leads fetch failed:", e);
+      setError(errorText(e));
     } finally {
       setLoading(false);
     }
@@ -394,9 +437,19 @@ function LeadsTab() {
     fetchLeads();
   }, [fetchLeads]);
 
+  const save = async (method: string, id?: string, body?: unknown) => {
+    try {
+      await adminRequest(`data/leads${id ? `?id=${encodeURIComponent(id)}` : ""}`, method, body);
+      await fetchLeads();
+      return true;
+    } catch (e) {
+      setError(errorText(e));
+      return false;
+    }
+  };
+
   const toggleContacted = async (id: string, current: boolean) => {
-    await supabase.from("leads").update({ contacted: !current }).eq("id", id);
-    fetchLeads();
+    await save("PATCH", id, { contacted: !current });
   };
 
   return (
@@ -408,9 +461,11 @@ function LeadsTab() {
         </button>
       </div>
 
+      <ErrorNote message={error} />
+
       {loading ? (
         <div className="text-[#6b7280] text-sm">Loading…</div>
-      ) : leads.length === 0 ? (
+      ) : leads.length === 0 ? error ? null : (
         <div className="text-center py-16 text-[#6b7280]">No leads yet.</div>
       ) : (
         <div className="grid gap-4">
@@ -460,19 +515,27 @@ function LeadsTab() {
 
 // ─── Admin Shell ──────────────────────────────────────────────────────────────
 export default function AdminPage() {
-  const [authenticated, setAuthenticated] = useState(false);
+  const [authenticated, setAuthenticated] = useState<boolean | null>(null);
   const [tab, setTab] = useState<"products" | "orders" | "leads">("leads");
 
   useEffect(() => {
-    if (sessionStorage.getItem("laxis_admin") === "1") {
-      setAuthenticated(true);
-    }
+    adminRequest("session")
+      .then((s) => setAuthenticated(s.authenticated))
+      .catch(() => setAuthenticated(false));
   }, []);
 
-  const logout = () => {
-    sessionStorage.removeItem("laxis_admin");
-    setAuthenticated(false);
+  const logout = async () => {
+    try {
+      await adminRequest("session", "DELETE");
+      setAuthenticated(false);
+    } catch (e) {
+      alert(errorText(e));
+    }
   };
+
+  if (authenticated === null) {
+    return <div className="min-h-screen bg-[#0a0a0a]" />;
+  }
 
   if (!authenticated) {
     return <Login onLogin={() => setAuthenticated(true)} />;

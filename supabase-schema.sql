@@ -48,9 +48,7 @@ CREATE POLICY "Public can view visible products"
   ON products FOR SELECT
   USING (visible = true);
 
--- Leads: allow insert from anon (contact form), service-role manages rest
-CREATE POLICY "Anyone can submit a lead"
-  ON leads FOR INSERT
-  WITH CHECK (true);
+-- Leads and orders: no public policies. Only the website's server
+-- (service role) can read or write customer details.
 
 -- Service role bypasses RLS by default for admin operations
