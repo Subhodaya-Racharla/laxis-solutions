@@ -17,4 +17,4 @@ export const BUSINESS = {
   website: "https://laxis.solutions",
 } as const;
 
-export const LEGAL_LAST_UPDATED = "26 October 2026";
+export const LEGAL_LAST_UPDATED = "31 December 2026";

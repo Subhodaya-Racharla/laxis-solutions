@@ -9,6 +9,7 @@ import FAQ from "@/components/FAQ";
 import Contact from "@/components/Contact";
 import Footer from "@/components/Footer";
 import ActionButtons from "@/components/MobileWhatsApp";
+import AiAssistant from "@/components/AiAssistant";
 
 export default function Home() {
   return (
@@ -24,6 +25,7 @@ export default function Home() {
       <Contact />
       <Footer />
       <ActionButtons />
+      <AiAssistant />
     </main>
   );
 }
