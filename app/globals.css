@@ -77,3 +77,10 @@ h1, h2, h3, h4, h5, h6 {
   background: #6366f1;
   color: #fff;
 }
+
+/* AI assistant: sit above the Call/WhatsApp bar on phones */
+@media (max-width: 767px) {
+  elevenlabs-convai {
+    bottom: 60px !important;
+  }
+}

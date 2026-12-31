@@ -30,6 +30,7 @@ export default function PrivacyPage() {
           items={[
             "Your name, business name, phone or WhatsApp number and email address.",
             "The service you are interested in and any message you send us.",
+            "If you use the AI assistant on this website: your voice or typed messages, the recording and transcript, and any details you give for a call-back.",
             "Content you share for your project, such as text, images, logos and product details.",
             "Billing details needed to issue invoices and receive payments. Payments are processed by third-party payment providers; we do not store your card or bank account numbers.",
           ]}
@@ -91,6 +92,7 @@ export default function PrivacyPage() {
             "Meta Platforms (Instagram), to send replies and messages you have configured.",
             "Vercel, for website and application hosting.",
             "Supabase, for database storage.",
+            "ElevenLabs, which runs the AI assistant on this website and processes its conversations.",
             "Payment providers such as Razorpay, when you pay us.",
             "Email delivery providers, for account and service emails.",
           ]}
